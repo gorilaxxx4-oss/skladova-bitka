@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1c1c1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Skladová bitka 3D</title>
+<style>
+  html,body { margin:0; padding:0; background:#1c1c1e; color:#f0f0f0; font-family:-apple-system,Segoe UI,Arial,sans-serif; overscroll-behavior:none; }
+  #wrap { max-width:1000px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:22px; font-weight:600; text-align:center; margin-bottom:4px; }
+  .subtitle { text-align:center; color:#9a9a9d; font-size:13px; margin-bottom:20px; }
+  button { background:#2c2c2e; color:#f0f0f0; border:1px solid #48484a; border-radius:8px; padding:8px 14px; font-size:14px; cursor:pointer; margin:2px; }
+  button:hover:not(:disabled) { background:#3a3a3c; }
+  button.selected { border-color:#5e9bff; background:#26364d; }
+  button:disabled { opacity:0.3; cursor:default; }
+  input[type=text] { background:#2c2c2e; color:#f0f0f0; border:1px solid #48484a; border-radius:6px; padding:5px 8px; font-size:13px; width:100px; }
+  .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:16px; }
+  .team-card { border-radius:12px; padding:10px; background:#242426; border:1px solid #3a3a3c; }
+  .member-edit { display:flex; align-items:center; gap:6px; font-size:12px; margin-bottom:6px; }
+  .info { color:#9a9a9d; font-size:13px; margin-bottom:14px; }
+  .battle-layout { display:flex; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+  #canvas-container { flex:1; min-width:280px; height:480px; border-radius:12px; overflow:hidden; background:#111214; border:1px solid #3a3a3c; }
+  #canvas-container canvas { display:block; }
+  #dice-panel { width:150px; border:1px solid #3a3a3c; border-radius:12px; padding:14px 10px; background:#202022; text-align:center; }
+  .dice-title { font-size:12px; color:#9a9a9d; margin-bottom:10px; }
+  .dice-face { width:64px; height:64px; margin:0 auto 12px; background:#f0f0f0; border-radius:10px; display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr); padding:8px; box-sizing:border-box; }
+  .dice-dot { width:100%; height:100%; display:flex; align-items:center; justify-content:center; }
+  .dice-dot i { width:10px; height:10px; border-radius:50%; background:#1c1c1e; display:block; }
+  .dice-value { font-size:12px; color:#9a9a9d; margin-bottom:8px; }
+  .roster { display:flex; gap:16px; flex-wrap:wrap; margin-bottom:10px; }
+  .roster-team-title { font-weight:600; margin-bottom:3px; }
+  .roster-member { font-size:12px; }
+  .acting { border:1px solid #5e9bff; border-radius:8px; padding:8px 12px; margin-bottom:10px; font-size:13px; background:#1a2433; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+  .boss-acting { border:1px solid #e33; background:#2a1414; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:#9a9a9d; margin-bottom:6px; }
+  .legend span.sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+  .log { border-top:1px solid #3a3a3c; padding-top:8px; font-size:12px; color:#9a9a9d; }
+  .log div { margin-bottom:3px; }
+  .end { text-align:center; padding:30px 0; }
+  .badge { display:inline-block; font-size:12px; border:1px solid #3a3a3c; border-radius:8px; padding:4px 10px; margin:2px; }
+  .hint { font-size:12px; color:#6d6d70; margin-bottom:10px; }
+  @media (max-width: 640px) {
+    #canvas-container { height:52vh !important; min-height:280px; }
+    #dice-panel { width:100% !important; }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+<h1>Skladová bitka 3D</h1>
+<div class="subtitle">Kocka určuje pohyb aj súboj. Šéf Rišo chodí náhodne a rozdáva zrážky z výplaty.</div>
+<div id="app"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const MAX_HP = 15;
+const POOL = [
+  {id:'m1',name:'Marek',role:'Vysokozdvižkár',gender:'M'},
+  {id:'m2',name:'Jožko',role:'Baliareň',gender:'M'},
+  {id:'m3',name:'Rudo',role:'Senior skladník',gender:'M'},
+  {id:'m4',name:'Peter',role:'Nováčik',gender:'M'},
+  {id:'m5',name:'Tomáš',role:'Údržbár',gender:'M'},
+  {id:'z1',name:'Zuzka',role:'Expedícia',gender:'Z'},
+  {id:'z2',name:'Janka',role:'Inventúra',gender:'Z'},
+  {id:'z3',name:'Evka',role:'Skúsená skladníčka',gender:'Z'},
+  {id:'z4',name:'Katka',role:'Nová posila',gender:'Z'},
+  {id:'z5',name:'Lucia',role:'Vedúca skladíka',gender:'Z'}
+];
+const TEAM_NAMES = ['Tím A','Tím B','Tím C','Tím D','Tím E','Tím F','Tím G','Tím H','Tím I','Tím J'];
+const TEAM_COLORS = [0xf2994a,0x4a90d9,0x4caf50,0x9b59b6,0xe0559c,0x1abc9c,0xd4af37,0x7f8c8d,0xff6f61,0x3f51b5];
+const TEAM_COLORS_CSS = ['#f2994a','#4a90d9','#4caf50','#9b59b6','#e0559c','#1abc9c','#d4af37','#7f8c8d','#ff6f61','#3f51b5'];
+const SHIFT_NAMES = ['Ranná zmena','Poobedná zmena','Nočná zmena'];
+const GW = 14, GH = 10;
+const TRUCK_MULT = 2;
+const DICE_PATTERNS = {
+  1:[0,0,0,0,1,0,0,0,0],
+  2:[1,0,0,0,0,0,0,0,1],
+  3:[1,0,0,0,1,0,0,0,1],
+  4:[1,0,1,0,0,0,1,0,1],
+  5:[1,0,1,0,1,0,1,0,1],
+  6:[1,0,1,1,0,1,1,0,1]
+};
+
+let state = { phase:'preview', teams:[], round:1, shift:1, roundTeamQueue:[], turnQueue:[], log:[],
+  obstacles:new Set(), trucks:new Set(), boss:null, moveUsedThisTurn:false, spawnMarkers:[], winnerTeamId:null,
+  diceValue:null, diceRolled:false, diceRolling:false, combat:null,
+  bossTurnActive:false, bossRoll:null, bossRolling:false, bossMoving:false, debuffs:[] };
+
+let three = null;
+let animFrameId = null;
+
+function key(x,y){ return x+','+y; }
+function shuffle(arr){ const a=[...arr]; for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function pushLog(msg){ state.log.unshift(msg); state.log = state.log.slice(0,6); }
+function aliveMembers(team){ return team.members.filter(m=>m.hp>0); }
+function aliveTeams(){ return state.teams.filter(t=>aliveMembers(t).length>0); }
+function findMemberById(id){ let found=null; state.teams.forEach(t=>t.members.forEach(m=>{ if(m.id===id) found=m; })); return found; }
+function findTeamIdOfMember(id){ let tid=null; state.teams.forEach(t=>{ if(t.members.some(m=>m.id===id)) tid=t.id; }); return tid; }
+function chebyshev(ax,ay,bx,by){ return Math.max(Math.abs(ax-bx), Math.abs(ay-by)); }
+
+function generateTeams(){
+  const numTeams = 2;
+  const shuffled = shuffle(POOL);
+  const teams = Array.from({length: numTeams}, (_,i)=>({ id:i, name:TEAM_NAMES[i], members:[] }));
+  shuffled.forEach((c,i)=>{ teams[i % numTeams].members.push({...c, hp:MAX_HP, hasTruck:false}); });
+  state.teams = teams;
+  state.phase='preview';
+  render();
+}
+
+function updateMemberName(teamId, memberId, value){
+  const team = state.teams.find(t=>t.id===teamId);
+  const m = team.members.find(m=>m.id===memberId);
+  if(m && value.trim()){ m.name = value.trim().slice(0,14); }
+}
+
+function occupiedCells(excludeId){
+  const occ = new Set();
+  state.teams.forEach(t=>t.members.forEach(m=>{ if(m.hp>0 && m.id!==excludeId) occ.add(key(m.gx,m.gy)); }));
+  if(state.boss) occ.add(key(state.boss.gx, state.boss.gy));
+  return occ;
+}
+
+function enemyCellMap(myTeamId){
+  const map = new Map();
+  state.teams.forEach(t=>{
+    if(t.id===myTeamId) return;
+    t.members.forEach(m=>{ if(m.hp>0) map.set(key(m.gx,m.gy), m); });
+  });
+  return map;
+}
+
+function perimeterAnchors(n){
+  const w = GW-1, h = GH-1;
+  const perim = 2*(w+h);
+  const pts = [];
+  for(let i=0;i<n;i++){
+    const d = (perim*i)/n;
+    let x,y;
+    if(d<w){ x=d; y=0; }
+    else if(d<w+h){ x=w; y=d-w; }
+    else if(d<2*w+h){ x=w-(d-w-h); y=h; }
+    else { x=0; y=h-(d-2*w-h); }
+    pts.push({x:Math.round(x), y:Math.round(y)});
+  }
+  return pts;
+}
+
+function setupGrid(){
+  state.obstacles = new Set(); state.trucks = new Set(); state.spawnMarkers = []; state.winnerTeamId = null; state.debuffs = [];
+  const midCells = [];
+  for(let x=1;x<GW-1;x++) for(let y=1;y<GH-1;y++) midCells.push([x,y]);
+  const shuffledMid = shuffle(midCells);
+  let idx=0;
+  for(let i=0;i<20 && idx<shuffledMid.length;i++,idx++) state.obstacles.add(key(...shuffledMid[idx]));
+  for(let i=0;i<6 && idx<shuffledMid.length;i++,idx++) state.trucks.add(key(...shuffledMid[idx]));
+
+  const anchors = perimeterAnchors(state.teams.length);
+  const taken = new Set();
+  state.obstacles.forEach(k=>taken.add(k));
+  state.trucks.forEach(k=>taken.add(k));
+  const placedList = [];
+
+  function cellHasFreeNeighbor(x,y){
+    const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+    for(const [dx,dy] of dirs){
+      const nx=x+dx, ny=y+dy;
+      if(nx<0||ny<0||nx>=GW||ny>=GH) continue;
+      if(!taken.has(key(nx,ny))) return true;
+    }
+    return false;
+  }
+
+  state.teams.forEach((team,ti)=>{
+    const anchor = anchors[ti];
+    team.members.forEach(m=>{
+      const candidates = [];
+      for(let x=0;x<GW;x++) for(let y=0;y<GH;y++){
+        const k = key(x,y);
+        if(taken.has(k)) continue;
+        candidates.push({x,y,d:Math.abs(x-anchor.x)+Math.abs(y-anchor.y)});
+      }
+      candidates.sort((a,b)=>a.d-b.d);
+      let chosen = null;
+      for(const c of candidates){
+        const k = key(c.x,c.y);
+        taken.add(k);
+        const selfOk = cellHasFreeNeighbor(c.x,c.y);
+        let othersOk = true;
+        for(const p of placedList){
+          if(!cellHasFreeNeighbor(p.x,p.y)){ othersOk = false; break; }
+        }
+        if(selfOk && othersOk){ chosen = c; break; }
+        taken.delete(k);
+      }
+      if(!chosen){ chosen = candidates[0]; taken.add(key(chosen.x,chosen.y)); }
+      m.gx = chosen.x; m.gy = chosen.y;
+      placedList.push({member:m, x:chosen.x, y:chosen.y});
+      state.spawnMarkers.push({gx:chosen.x, gy:chosen.y, teamIdx:ti});
+    });
+  });
+
+  const centerFree = [];
+  for(let x=0;x<GW;x++) for(let y=0;y<GH;y++){
+    const k = key(x,y);
+    if(taken.has(k)) continue;
+    centerFree.push({x,y,d:Math.abs(x-GW/2)+Math.abs(y-GH/2)});
+  }
+  centerFree.sort((a,b)=>a.d-b.d);
+  const bossCell = centerFree[0] || {x:Math.floor(GW/2),y:Math.floor(GH/2)};
+  state.boss = { gx:bossCell.x, gy:bossCell.y };
+}
+
+function startBattle(){
+  setupGrid();
+  state.round=1; state.shift=1; state.log=[]; state.moveUsedThisTurn=false; state.combat=null;
+  state.diceValue=null; state.diceRolled=false; state.bossTurnActive=false; state.bossRoll=null;
+  pushLog('Začína sa ' + SHIFT_NAMES[0] + '.');
+  state.roundTeamQueue = aliveTeams().map(t=>t.id);
+  const t = currentTeam();
+  state.turnQueue = t ? aliveMembers(t).map(m=>m.id) : [];
+  state.phase='battle';
+  render();
+  requestAnimationFrame(()=>initThree());
+}
+
+function currentTeam(){
+  while(state.roundTeamQueue.length && aliveMembers(state.teams.find(t=>t.id===state.roundTeamQueue[0])).length===0){
+    state.roundTeamQueue.shift();
+  }
+  if(!state.roundTeamQueue.length) return null;
+  return state.teams.find(t=>t.id===state.roundTeamQueue[0]);
+}
+function actingChar(){ const t = currentTeam(); if(!t) return null; return t.members.find(m=>m.id===state.turnQueue[0]); }
+
+function bfsReachable(sx,sy,range,blocked){
+  const startK = key(sx,sy);
+  const dist = new Map([[startK,0]]);
+  const parent = new Map();
+  const queue = [[sx,sy]];
+  const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+  while(queue.length){
+    const [cx,cy] = queue.shift();
+    const d = dist.get(key(cx,cy));
+    if(d>=range) continue;
+    for(const [dx,dy] of dirs){
+      const nx=cx+dx, ny=cy+dy;
+      if(nx<0||ny<0||nx>=GW||ny>=GH) continue;
+      const nk = key(nx,ny);
+      if(dist.has(nk)) continue;
+      if(state.obstacles.has(nk)) continue;
+      if(blocked.has(nk)) continue;
+      dist.set(nk, d+1);
+      parent.set(nk, key(cx,cy));
+      queue.push([nx,ny]);
+    }
+  }
+  const results = [];
+  dist.forEach((d,k)=>{
+    if(k===startK) return;
+    const [x,y] = k.split(',').map(Number);
+    const path = [[x,y]];
+    let cur = k;
+    while(parent.has(cur)){ cur = parent.get(cur); const [px,py]=cur.split(',').map(Number); path.unshift([px,py]); }
+    results.push({x,y,dist:d,path});
+  });
+  return results;
+}
+
+function collectAttackTargets(ch, myTeamId, range, freeReach){
+  const enemyMap = enemyCellMap(myTeamId);
+  const consider = [{x:ch.gx,y:ch.gy,dist:0,path:[[ch.gx,ch.gy]]}].concat(freeReach);
+  const seen = new Set();
+  const results = [];
+  consider.forEach(r=>{
+    if(r.dist+1>range) return;
+    [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dy])=>{
+      const nx=r.x+dx, ny=r.y+dy;
+      const nk = key(nx,ny);
+      if(enemyMap.has(nk) && !seen.has(nk)){
+        seen.add(nk);
+        results.push({ member: enemyMap.get(nk), fullPath: r.path.concat([[nx,ny]]), stopPath: r.path });
+      }
+    });
+  });
+  return results;
+}
+
+function tickDebuffs(){
+  state.debuffs.forEach(d=>{
+    const victim = findMemberById(d.victimId);
+    if(victim && victim.hp>0){
+      victim.hp = Math.max(0, victim.hp - d.amountPerRound);
+      pushLog(victim.name + ' dostal zrážku z výplaty: -' + d.amountPerRound + ' HP.');
+      updateCharacterMesh(victim);
+    }
+    d.roundsRemaining--;
+  });
+  state.debuffs = state.debuffs.filter(d=>{
+    const v = findMemberById(d.victimId);
+    return d.roundsRemaining>0 && v && v.hp>0;
+  });
+}
+
+function applyBossDebuffs(N){
+  const adj = [];
+  state.teams.forEach(t=>t.members.forEach(m=>{ if(m.hp>0 && chebyshev(m.gx,m.gy,state.boss.gx,state.boss.gy)<=1) adj.push(m); }));
+  if(!adj.length){ pushLog('Šéf Rišo tentokrát nikoho nenačapal.'); return; }
+  adj.forEach(victim=>{
+    state.debuffs.push({victimId:victim.id, amountPerRound:N, roundsRemaining:3});
+    pushLog('Šéf Rišo dal ' + victim.name + ' zrážku z výplaty: -' + N + ' HP každé kolo počas 3 kôl.');
+  });
+}
+
+function checkGoalReached(ch, myTeamId){
+  const hit = state.spawnMarkers.find(sm => sm.teamIdx !== myTeamId && sm.gx===ch.gx && sm.gy===ch.gy);
+  if(hit){
+    state.winnerTeamId = myTeamId;
+    pushLog(ch.name + ' sa prebojoval na štartovacie pole súperovho tímu! Zmena končí.');
+    state.phase = 'end';
+  }
+}
+
+function endCharacterTurn(){
+  state.turnQueue.shift();
+  state.moveUsedThisTurn = false;
+  state.diceValue = null; state.diceRolled = false; state.combat = null;
+  advanceTurn();
+  render();
+  if(three && state.phase==='battle') refreshHighlights();
+}
+
+function advanceTurn(){
+  if(aliveTeams().length<=1){ state.phase='end'; state.winnerTeamId = aliveTeams()[0] ? aliveTeams()[0].id : null; return; }
+  if(state.turnQueue.length===0){
+    state.roundTeamQueue.shift();
+    const t = currentTeam();
+    if(!t){
+      runAutoBossTurn();
+      return;
+    }
+    state.turnQueue = aliveMembers(t).map(m=>m.id);
+    if(state.turnQueue.length===0){ advanceTurn(); return; }
+  }
+}
+
+function runAutoBossTurn(){
+  state.bossTurnActive = true;
+  state.bossRoll = null; state.bossRolling = false; state.bossMoving = true;
+  tickDebuffs();
+  if(three) updateActiveMarker();
+  render();
+  const roll = 1 + Math.floor(Math.random()*6);
+  state.bossRoll = roll;
+  pushLog('Šéf Rišo ide na kontrolu (hodil ' + roll + ').');
+  render();
+  bossRandomWalk(roll, ()=>{
+    applyBossDebuffs(roll);
+    state.bossMoving = false;
+    if(three) updateActiveMarker();
+    render();
+    setTimeout(()=>{
+      state.bossTurnActive = false;
+      state.bossRoll = null;
+      state.round++;
+      state.shift = Math.min(3, Math.ceil(state.round/3));
+      if(aliveTeams().length<=1){ state.phase='end'; state.winnerTeamId = aliveTeams()[0] ? aliveTeams()[0].id : null; render(); return; }
+      state.roundTeamQueue = aliveTeams().map(t=>t.id);
+      const t2 = currentTeam();
+      if(!t2){ state.phase='end'; state.winnerTeamId = null; render(); return; }
+      state.turnQueue = aliveMembers(t2).map(m=>m.id);
+      render();
+      if(three) refreshHighlights();
+    }, 650);
+  });
+}
+
+function pickupTruckIfAny(ch){
+  const k = key(ch.gx, ch.gy);
+  if(state.trucks.has(k)){
+    state.trucks.delete(k);
+    ch.hasTruck = true;
+    pushLog(ch.name + ' nastúpil na paletový vozík. Dvojnásobný dosah pohybu do konca hry.');
+    removeTruckMesh(ch.gx, ch.gy);
+  }
+}
+
+function moveActingCharTo(x,y,path){
+  const ch = actingChar();
+  if(!ch) return;
+  const myTeamId = currentTeam().id;
+  state.moveUsedThisTurn = true;
+  animatePath(ch, path, ()=>{
+    ch.gx = x; ch.gy = y;
+    pickupTruckIfAny(ch);
+    checkGoalReached(ch, myTeamId);
+    if(state.phase==='end'){ render(); return; }
+    endCharacterTurn();
+  });
+}
+
+function startCombatMove(defenderId, fullPath){
+  const ch = actingChar();
+  if(!ch) return;
+  const myTeamId = currentTeam().id;
+  state.moveUsedThisTurn = true;
+  const stopPath = fullPath.slice(0,-1);
+  animatePath(ch, stopPath, ()=>{
+    const stopCell = stopPath[stopPath.length-1];
+    ch.gx = stopCell[0]; ch.gy = stopCell[1];
+    pickupTruckIfAny(ch);
+    checkGoalReached(ch, myTeamId);
+    if(state.phase==='end'){ render(); return; }
+    state.combat = { attackerId: ch.id, defenderId, defenderCell: fullPath[fullPath.length-1], phase:'attacker_roll', attackerRoll:null, defenderRoll:null };
+    render();
+  });
+}
+
+function resolveCombat(){
+  const c = state.combat;
+  const attacker = findMemberById(c.attackerId);
+  const defender = findMemberById(c.defenderId);
+  let msg;
+  if(c.attackerRoll > c.defenderRoll){
+    defender.hp = Math.max(0, defender.hp - c.attackerRoll);
+    msg = attacker.name+' hodil '+c.attackerRoll+', '+defender.name+' hodil '+c.defenderRoll+'. '+defender.name+' stráca '+c.attackerRoll+' HP.';
+    if(defender.hp<=0){
+      msg += ' '+defender.name+' bol vyradený zo zmeny.';
+      attacker.gx = c.defenderCell[0]; attacker.gy = c.defenderCell[1];
+      if(three){ const g = three.charMeshes[attacker.id]; if(g) g.position.set(attacker.gx,0,attacker.gy); }
+      pickupTruckIfAny(attacker);
+      checkGoalReached(attacker, findTeamIdOfMember(attacker.id));
+    }
+  } else if(c.attackerRoll < c.defenderRoll){
+    attacker.hp = Math.max(0, attacker.hp - 1);
+    msg = attacker.name+' hodil '+c.attackerRoll+', '+defender.name+' hodil '+c.defenderRoll+'. '+attacker.name+' neuspel a stráca 1 HP za útok.';
+    if(attacker.hp<=0){ msg += ' '+attacker.name+' bol vyradený zo zmeny.'; }
+  } else {
+    msg = attacker.name+' aj '+defender.name+' hodili '+c.attackerRoll+'. Remíza — nikto nie je zranený, '+attacker.name+' ostáva stáť pred '+defender.name+'.';
+  }
+  pushLog(msg);
+  updateCharacterMesh(attacker);
+  updateCharacterMesh(defender);
+  state.combat = null;
+  if(state.phase==='end'){ render(); return; }
+  endCharacterTurn();
+}
+
+function combatRollAttacker(){
+  if(state.diceRolling || !state.combat || state.combat.phase!=='attacker_roll') return;
+  state.diceRolling = true;
+  let ticks=0;
+  const iv = setInterval(()=>{
+    state.combat.attackerRoll = 1+Math.floor(Math.random()*6);
+    renderDicePanel();
+    ticks++;
+    if(ticks>=8){
+      clearInterval(iv);
+      state.diceRolling=false;
+      state.combat.phase='defender_roll';
+      renderDicePanel();
+    }
+  },80);
+}
+
+function combatRollDefender(){
+  if(state.diceRolling || !state.combat || state.combat.phase!=='defender_roll') return;
+  state.diceRolling = true;
+  let ticks=0;
+  const iv = setInterval(()=>{
+    state.combat.defenderRoll = 1+Math.floor(Math.random()*6);
+    renderDicePanel();
+    ticks++;
+    if(ticks>=8){
+      clearInterval(iv);
+      state.diceRolling=false;
+      state.combat.phase='result';
+      renderDicePanel();
+    }
+  },80);
+}
+
+function rollDice(){
+  if(state.diceRolled || state.diceRolling || state.moveUsedThisTurn) return;
+  state.diceRolling = true;
+  let ticks = 0;
+  const iv = setInterval(()=>{
+    state.diceValue = 1 + Math.floor(Math.random()*6);
+    renderDicePanel();
+    ticks++;
+    if(ticks>=8){
+      clearInterval(iv);
+      state.diceRolling = false;
+      state.diceRolled = true;
+      renderDicePanel();
+      refreshHighlights();
+      const acEl = document.getElementById('acting-status');
+      if(acEl) acEl.outerHTML = statusPanelHtml();
+    }
+  }, 80);
+}
+
+function bossRandomWalk(steps, onComplete){
+  let stepsLeft = steps;
+  function stepOnce(){
+    if(stepsLeft<=0){ onComplete(); return; }
+    const dirs = shuffle([[1,0],[-1,0],[0,1],[0,-1]]);
+    let moved = false;
+    for(const [dx,dy] of dirs){
+      const nx = state.boss.gx+dx, ny = state.boss.gy+dy;
+      if(nx<0||ny<0||nx>=GW||ny>=GH) continue;
+      const k = key(nx,ny);
+      if(state.obstacles.has(k)) continue;
+      if(occupiedCells().has(k)) continue;
+      const from = {x:state.boss.gx,y:state.boss.gy};
+      state.boss.gx = nx; state.boss.gy = ny;
+      animateBossStep(from, {x:nx,y:ny}, ()=>{ stepsLeft--; stepOnce(); });
+      moved = true;
+      break;
+    }
+    if(!moved){ stepsLeft = 0; onComplete(); }
+  }
+  stepOnce();
+}
+
+function animateBossStep(from, to, onComplete){
+  if(!three){ onComplete(); return; }
+  three.moving = { mesh: three.bossGroup, waypoints:[from,to], start: performance.now(), duration: 220, onComplete };
+}
+
+function restart(){
+  state = { phase:'preview', teams:[], round:1, shift:1, roundTeamQueue:[], turnQueue:[], log:[],
+    obstacles:new Set(), trucks:new Set(), boss:null, moveUsedThisTurn:false, spawnMarkers:[], winnerTeamId:null,
+    diceValue:null, diceRolled:false, diceRolling:false, combat:null,
+    bossTurnActive:false, bossRoll:null, bossRolling:false, bossMoving:false, debuffs:[] };
+  if(animFrameId){ cancelAnimationFrame(animFrameId); animFrameId=null; } if(three && three.renderer){ three.renderer.dispose(); const c=document.getElementById('canvas-container'); if(c) c.innerHTML=''; three=null; }
+  generateTeams();
+}
+
+function diceFaceHtmlValue(v){
+  const pattern = DICE_PATTERNS[v] || [0,0,0,0,0,0,0,0,0];
+  let html = '<div class="dice-face">';
+  pattern.forEach(p=>{ html += '<div class="dice-dot">'+(p?'<i></i>':'')+'</div>'; });
+  html += '</div>';
+  return html;
+}
+
+function renderDicePanel(){
+  const el = document.getElementById('dice-panel');
+  if(!el) return;
+
+  if(state.bossTurnActive){
+    let html = '<div class="dice-title">Šéf Rišo na kontrole</div>';
+    html += diceFaceHtmlValue(state.bossRoll);
+    if(state.bossMoving){
+      html += '<div class="dice-value">Rišo sa presúva...</div>';
+    } else if(state.bossRoll){
+      html += '<div class="dice-value">Hodnota: '+state.bossRoll+'</div>';
+    } else {
+      html += '<div class="dice-value">Ide na kontrolu...</div>';
+    }
+    el.innerHTML = html;
+    return;
+  }
+
+  if(state.combat){
+    const c = state.combat;
+    const attacker = findMemberById(c.attackerId);
+    const defender = findMemberById(c.defenderId);
+    let html = '<div class="dice-title">Súboj</div>';
+    html += '<div style="font-size:12px;color:#c9c9cb;margin-bottom:8px;">'+attacker.name+' vs '+defender.name+'</div>';
+    if(c.phase==='attacker_roll'){
+      html += diceFaceHtmlValue(c.attackerRoll);
+      html += '<div class="dice-value">Útočník háže</div>';
+      html += '<button onclick="combatRollAttacker()" '+(state.diceRolling?'disabled':'')+'>Hoď kockou</button>';
+    } else if(c.phase==='defender_roll'){
+      html += diceFaceHtmlValue(c.defenderRoll);
+      html += '<div class="dice-value">Útočník '+c.attackerRoll+' &middot; obranca háže</div>';
+      html += '<button onclick="combatRollDefender()" '+(state.diceRolling?'disabled':'')+'>Hoď kockou</button>';
+    } else {
+      html += diceFaceHtmlValue(c.defenderRoll);
+      html += '<div class="dice-value">Útočník '+c.attackerRoll+' &middot; obranca '+c.defenderRoll+'</div>';
+      html += '<button onclick="resolveCombat()">Vyhodnotiť súboj</button>';
+    }
+    el.innerHTML = html;
+    return;
+  }
+
+  const ac = actingChar();
+  let html = '<div class="dice-title">Kocka určuje pohyb</div>';
+  html += diceFaceHtmlValue(state.diceValue);
+  html += '<div class="dice-value">' + (state.diceValue ? 'Hodnota: '+state.diceValue : 'Nehodené') + '</div>';
+  html += '<button onclick="rollDice()" ' + ((!ac || state.diceRolled || state.diceRolling || state.moveUsedThisTurn) ? 'disabled':'') + '>Hoď kockou</button>';
+  el.innerHTML = html;
+}
+
+function rosterHtml(){
+  let html = '<div class="roster">';
+  state.teams.forEach((t,i)=>{
+    html += '<div>';
+    html += '<div class="roster-team-title" style="color:'+TEAM_COLORS_CSS[i]+';">'+t.name+'</div>';
+    t.members.forEach(m=>{
+      const dead = m.hp<=0;
+      const debuff = state.debuffs.find(d=>d.victimId===m.id);
+      let extra = m.hasTruck ? ' (vozík)' : '';
+      if(debuff) extra += ' [zrážka -'+debuff.amountPerRound+'/kolo, '+debuff.roundsRemaining+' kôl]';
+      html += '<div class="roster-member" style="'+(dead?'color:#5a5a5c;text-decoration:line-through;':'color:#c9c9cb;')+'">'+m.name+': '+m.hp+' HP'+extra+'</div>';
+    });
+    html += '</div>';
+  });
+  html += '</div>';
+  return html;
+}
+
+function statusPanelHtml(){
+  const t = currentTeam();
+  const ac = actingChar();
+  let html = '<div id="acting-status">';
+  html += '<div class="legend">';
+  state.teams.forEach((team,i)=>{
+    html += '<span><span class="sw" style="background:'+TEAM_COLORS_CSS[i]+';"></span>'+team.name+'</span>';
+  });
+  html += '<span><span class="sw" style="background:#7a5230;"></span>debny (prekážka)</span>';
+  html += '<span><span class="sw" style="background:#f5c518;"></span>paletový vozík</span>';
+  html += '<span><span class="sw" style="background:#e33;"></span>šéf Rišo (automat)</span>';
+  html += '</div>';
+  html += '<div class="hint">Hoď kockou — číslo je počet políčok pohybu. Doskočenie na súperovo políčko spúšťa súboj obojstranným hodom kockou. Šéf Rišo sa pohybuje náhodne podľa vlastného hodu a komu sa priblíži, dá zrážku z výplaty: stratu životov podľa hodu, opakovanú 3 kolá.</div>';
+  html += rosterHtml();
+  if(state.bossTurnActive){
+    html += '<div class="acting boss-acting"><span><b>Na rade: Šéf Rišo</b> <span style="color:#9a9a9d;">('+SHIFT_NAMES[state.shift-1]+', kolo '+state.round+')</span></span></div>';
+  } else if(ac && t){
+    html += '<div class="acting"><span><span style="color:#9a9a9d;">Na rade:</span> <b>'+t.name+' — '+ac.name+'</b> <span style="color:#9a9a9d;">('+SHIFT_NAMES[state.shift-1]+', kolo '+state.round+')</span></span>';
+    html += '<button onclick="skipTurn()" '+(state.combat?'disabled':'')+'>Skončiť ťah</button></div>';
+  }
+  if(state.log.length){
+    html += '<div class="log">';
+    state.log.forEach(l=>{ html += '<div>'+l+'</div>'; });
+    html += '</div>';
+  }
+  html += '</div>';
+  return html;
+}
+
+function skipTurn(){ if(!state.combat && !state.bossTurnActive) endCharacterTurn(); }
+
+function render(){
+  const app = document.getElementById('app');
+
+  if(state.phase!=='battle'){
+    let html = '';
+
+    if(state.phase==='preview'){
+      html += '<div class="info">Mená postáv si môžeš pred štartom upraviť. Meno šéfa sa zmeniť nedá.</div>';
+      html += '<div class="grid">';
+      html += '<div class="team-card" style="border-color:#e33;"><div style="font-size:13px;font-weight:600;margin-bottom:8px;">Šéf</div>'
+        + '<div class="member-edit"><span style="color:#9a9a9d;min-width:14px;">M</span><input type="text" value="Rišo" disabled></div></div>';
+      state.teams.forEach((t,i)=>{
+        html += '<div class="team-card" style="border-color:'+TEAM_COLORS_CSS[i]+';"><div style="font-size:13px;font-weight:600;margin-bottom:8px;">'+t.name+'</div>';
+        t.members.forEach(m=>{
+          html += '<div class="member-edit">'
+            + '<span style="color:#9a9a9d;min-width:14px;">'+(m.gender==='M'?'M':'Ž')+'</span>'
+            + '<input type="text" value="'+m.name+'" onchange="updateMemberName('+t.id+',\''+m.id+'\',this.value)">'
+            + '</div>';
+        });
+        html += '</div>';
+      });
+      html += '</div>';
+      html += '<button onclick="startBattle()">Spustiť bitku</button>';
+    }
+
+    if(state.phase==='end'){
+      const winner = state.teams.find(t=>t.id===state.winnerTeamId);
+      html += '<div class="end">';
+      html += '<div style="font-size:18px;font-weight:600;margin-bottom:6px;">'+(winner?winner.name:'Remíza')+' vyhráva zmenu</div>';
+      html += '<div style="color:#9a9a9d;font-size:13px;margin-bottom:14px;">Dosiahnutá zmena: '+SHIFT_NAMES[state.shift-1]+' &middot; kôl odohraných: '+state.round+'</div>';
+      if(winner){
+        html += '<div style="margin-bottom:20px;">';
+        winner.members.filter(m=>m.hp>0).forEach(m=>{ html += '<span class="badge">'+m.name+' ('+m.hp+' HP)</span>'; });
+        html += '</div>';
+      }
+      html += '<button onclick="restart()">Nová hra</button>';
+      html += '</div>';
+      if(animFrameId){ cancelAnimationFrame(animFrameId); animFrameId=null; }
+      if(three && three.renderer){ three.renderer.dispose(); three=null; }
+    }
+
+    app.innerHTML = html;
+    return;
+  }
+
+  // Battle phase: build the canvas/dice-panel shell exactly once, then only
+  // ever touch the status text and dice-panel content afterwards, so the
+  // live WebGL canvas is never removed from the page by a re-render.
+  if(!document.getElementById('battle-status')){
+    app.innerHTML = '<div id="battle-status"></div>'
+      + '<div class="battle-layout"><div id="canvas-container"></div><div id="dice-panel"></div></div>';
+  }
+  document.getElementById('battle-status').innerHTML = statusPanelHtml();
+  renderDicePanel();
+}
+
+function makeLabelSprite(letter, bgHex){
+  const canvas = document.createElement('canvas');
+  canvas.width = 64; canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = bgHex;
+  ctx.beginPath();
+  ctx.arc(32,32,30,0,Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(letter, 32, 34);
+  const texture = new THREE.CanvasTexture(canvas);
+  const mat = new THREE.SpriteMaterial({map:texture});
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(0.5,0.5,1);
+  return sprite;
+}
+
+function hexToCss(h){ return '#'+h.toString(16).padStart(6,'0'); }
+
+function createObstacleMesh(){
+  const g = new THREE.Group();
+  const pallet = new THREE.Mesh(new THREE.BoxGeometry(0.78,0.08,0.78), new THREE.MeshStandardMaterial({color:0x7a5230}));
+  pallet.position.y = 0.04;
+  pallet.castShadow = true; pallet.receiveShadow = true;
+  g.add(pallet);
+  const boxColors = [0xc9a066,0xb78a52,0xd4b483];
+  const specs = [
+    {p:[-0.15,0.08,-0.12], s:[0.4,0.4,0.4]},
+    {p:[0.14,0.08,0.12], s:[0.34,0.34,0.34]},
+    {p:[-0.02,0.34,-0.02], s:[0.36,0.28,0.36]}
+  ];
+  specs.forEach((sp,i)=>{
+    const box = new THREE.Mesh(new THREE.BoxGeometry(sp.s[0],sp.s[1],sp.s[2]), new THREE.MeshStandardMaterial({color:boxColors[i%boxColors.length]}));
+    box.position.set(sp.p[0], sp.p[1]+sp.s[1]/2, sp.p[2]);
+    box.castShadow = true; box.receiveShadow = true;
+    g.add(box);
+  });
+  return g;
+}
+
+function createTruckMesh(){
+  const g = new THREE.Group();
+  const forkMat = new THREE.MeshStandardMaterial({color:0xf5c518});
+  const fork1 = new THREE.Mesh(new THREE.BoxGeometry(0.55,0.06,0.12), forkMat);
+  fork1.position.set(0.06,0.07,-0.13); fork1.castShadow = true;
+  g.add(fork1);
+  const fork2 = fork1.clone(); fork2.position.z = 0.13;
+  g.add(fork2);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.2,0.4,0.34), new THREE.MeshStandardMaterial({color:0x2b2b2b}));
+  body.position.set(-0.28,0.22,0); body.castShadow = true;
+  g.add(body);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05,0.4,0.05), new THREE.MeshStandardMaterial({color:0x1a1a1a}));
+  handle.position.set(-0.42,0.48,0); handle.rotation.z = 0.55;
+  g.add(handle);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05,0.05,0.3), new THREE.MeshStandardMaterial({color:0x1a1a1a}));
+  grip.position.set(-0.56,0.66,0);
+  g.add(grip);
+  const wheelMat = new THREE.MeshStandardMaterial({color:0x111111});
+  [[0.3,-0.13],[0.3,0.13]].forEach(([wx,wz])=>{
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.05,10), wheelMat);
+    wheel.rotation.x = Math.PI/2; wheel.position.set(wx,0.07,wz); wheel.castShadow = true;
+    g.add(wheel);
+  });
+  [[-0.32,-0.12],[-0.32,0.12]].forEach(([wx,wz])=>{
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,0.05,10), wheelMat);
+    wheel.rotation.x = Math.PI/2; wheel.position.set(wx,0.06,wz); wheel.castShadow = true;
+    g.add(wheel);
+  });
+  return g;
+}
+
+function initThree(){
+  const container = document.getElementById('canvas-container');
+  if(!container) return;
+  const w = container.clientWidth, h = container.clientHeight;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x111214);
+  scene.fog = new THREE.Fog(0x111214, GW*0.9, GW*2.3);
+  const camera = new THREE.PerspectiveCamera(45, w/h, 0.1, 200);
+  camera.position.set(GW*0.55, GW*1.05, GH*1.6);
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(w,h);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.target.set((GW-1)/2, 0, (GH-1)/2);
+  controls.maxPolarAngle = Math.PI/2.2;
+  controls.update();
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dir = new THREE.DirectionalLight(0xffffff, 0.75);
+  dir.position.set(8, 16, 6);
+  dir.castShadow = true;
+  dir.shadow.mapSize.width = 1024;
+  dir.shadow.mapSize.height = 1024;
+  dir.shadow.camera.left = -GW; dir.shadow.camera.right = GW;
+  dir.shadow.camera.top = GH; dir.shadow.camera.bottom = -GH;
+  dir.shadow.camera.near = 1; dir.shadow.camera.far = 50;
+  scene.add(dir);
+
+  const floorGeo = new THREE.PlaneGeometry(GW+1, GH+1);
+  const floorMat = new THREE.MeshStandardMaterial({color:0x1a1a1c});
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI/2;
+  floor.position.set((GW-1)/2, -0.02, (GH-1)/2);
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  const tileMeshes = {};
+  for(let x=0;x<GW;x++) for(let y=0;y<GH;y++){
+    const baseColor = (x+y)%2===0 ? 0x2a2a2e : 0x242428;
+    const geo = new THREE.PlaneGeometry(0.9,0.9);
+    const mat = new THREE.MeshStandardMaterial({color:baseColor});
+    const tile = new THREE.Mesh(geo, mat);
+    tile.rotation.x = -Math.PI/2;
+    tile.position.set(x, 0.001, y);
+    tile.receiveShadow = true;
+    tile.userData = {type:'tile', gx:x, gy:y, baseColor:baseColor};
+    scene.add(tile);
+    tileMeshes[key(x,y)] = tile;
+  }
+
+  state.spawnMarkers.forEach(sm=>{
+    const ringGeo = new THREE.RingGeometry(0.32,0.4,20);
+    const ringMat = new THREE.MeshBasicMaterial({color:TEAM_COLORS[sm.teamIdx], side:THREE.DoubleSide});
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI/2;
+    ring.position.set(sm.gx, 0.003, sm.gy);
+    scene.add(ring);
+  });
+
+  const obstacleMeshes = {};
+  state.obstacles.forEach(k=>{
+    const [x,y] = k.split(',').map(Number);
+    const group = createObstacleMesh();
+    group.position.set(x, 0, y);
+    scene.add(group);
+    obstacleMeshes[k] = group;
+  });
+
+  const truckMeshes = {};
+  state.trucks.forEach(k=>{
+    const [x,y] = k.split(',').map(Number);
+    const group = createTruckMesh();
+    group.position.set(x, 0, y);
+    scene.add(group);
+    truckMeshes[k] = group;
+  });
+
+  const charMeshes = {};
+  state.teams.forEach((team,ti)=>{
+    team.members.forEach(m=>{
+      const group = new THREE.Group();
+      const bodyGeo = new THREE.CylinderGeometry(0.28,0.32,0.6,10);
+      const bodyMat = new THREE.MeshStandardMaterial({color:TEAM_COLORS[ti]});
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      body.position.y = 0.35; body.castShadow = true;
+      group.add(body);
+      const headGeo = new THREE.SphereGeometry(0.2,10,10);
+      const headMat = new THREE.MeshStandardMaterial({color:0xe0c29a});
+      const head = new THREE.Mesh(headGeo, headMat);
+      head.position.y = 0.75; head.castShadow = true;
+      group.add(head);
+      if(m.gender==='Z'){
+        const bun = new THREE.Mesh(new THREE.SphereGeometry(0.09,8,8), headMat);
+        bun.position.set(0,0.82,-0.15);
+        group.add(bun);
+      }
+      const label = makeLabelSprite(m.name.charAt(0).toUpperCase(), hexToCss(TEAM_COLORS[ti]));
+      label.position.y = 1.15;
+      group.add(label);
+      group.position.set(m.gx, 0, m.gy);
+      group.userData = {type:'character', id:m.id, teamId:team.id};
+      scene.add(group);
+      charMeshes[m.id] = group;
+    });
+  });
+
+  const bossGroup = new THREE.Group();
+  const bBody = new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.34,0.7,10), new THREE.MeshStandardMaterial({color:0x333333}));
+  bBody.position.y = 0.4; bBody.castShadow = true;
+  bossGroup.add(bBody);
+  const bHead = new THREE.Mesh(new THREE.SphereGeometry(0.22,10,10), new THREE.MeshStandardMaterial({color:0xcc2222}));
+  bHead.position.y = 0.82; bHead.castShadow = true;
+  bossGroup.add(bHead);
+  const bLabel = makeLabelSprite('R', '#8a1f1f');
+  bLabel.position.y = 1.2;
+  bossGroup.add(bLabel);
+  bossGroup.position.set(state.boss.gx, 0, state.boss.gy);
+  scene.add(bossGroup);
+
+  const activeRingGeo = new THREE.RingGeometry(0.42, 0.5, 24);
+  const activeRingMat = new THREE.MeshBasicMaterial({color:0xffffff, side:THREE.DoubleSide, transparent:true, opacity:0.95});
+  const activeRing = new THREE.Mesh(activeRingGeo, activeRingMat);
+  activeRing.rotation.x = -Math.PI/2;
+  activeRing.visible = false;
+  scene.add(activeRing);
+
+  three = { scene, camera, renderer, controls, tileMeshes, obstacleMeshes, truckMeshes, charMeshes, bossGroup, activeRing, activeRingTarget:null, attackRings:[], moving:null, raycaster:new THREE.Raycaster(), mouse:new THREE.Vector2() };
+
+  renderer.domElement.addEventListener('click', onCanvasClick);
+
+  function animate(){
+    animFrameId = requestAnimationFrame(animate);
+    if(!three) return;
+    if(three.moving){
+      const mv = three.moving;
+      const elapsed = performance.now() - mv.start;
+      const frac = Math.min(1, elapsed / mv.duration);
+      const segCount = mv.waypoints.length - 1;
+      const pos = frac * segCount;
+      const segIdx = Math.min(segCount-1, Math.floor(pos));
+      const segT = pos - segIdx;
+      const a = mv.waypoints[segIdx], b = mv.waypoints[segIdx+1];
+      mv.mesh.position.set(a.x + (b.x-a.x)*segT, 0, a.y + (b.y-a.y)*segT);
+      if(frac>=1){
+        mv.mesh.position.set(b.x,0,b.y);
+        three.moving = null;
+        mv.onComplete();
+      }
+    }
+    if(three.activeRing && three.activeRing.visible && three.activeRingTarget){
+      const p = three.activeRingTarget.position;
+      three.activeRing.position.set(p.x, 0.005, p.z);
+    }
+    controls.update();
+    renderer.render(scene, camera);
+  }
+  animate();
+  refreshHighlights();
+}
+
+function animatePath(ch, path, onComplete){
+  if(path.length<2){ onComplete(); return; }
+  if(!three) { ch.gx = path[path.length-1][0]; ch.gy = path[path.length-1][1]; onComplete(); return; }
+  const mesh = three.charMeshes[ch.id];
+  const waypoints = path.map(([x,y])=>({x,y}));
+  three.moving = { mesh, waypoints, start: performance.now(), duration: Math.max(250, (waypoints.length-1)*260), onComplete };
+}
+
+function updateCharacterMesh(m){
+  if(!three) return;
+  const g = three.charMeshes[m.id];
+  if(!g) return;
+  g.visible = m.hp > 0;
+}
+
+function removeTruckMesh(x,y){
+  if(!three) return;
+  const k = key(x,y);
+  const mesh = three.truckMeshes[k];
+  if(mesh){ three.scene.remove(mesh); delete three.truckMeshes[k]; }
+}
+
+function clearAttackRings(){
+  if(!three) return;
+  (three.attackRings||[]).forEach(r=>three.scene.remove(r));
+  three.attackRings = [];
+}
+
+function addAttackRing(x,y){
+  if(!three) return;
+  const geo = new THREE.RingGeometry(0.35,0.42,20);
+  const mat = new THREE.MeshBasicMaterial({color:0xff3b3b, side:THREE.DoubleSide});
+  const ring = new THREE.Mesh(geo, mat);
+  ring.rotation.x = -Math.PI/2;
+  ring.position.set(x,0.004,y);
+  three.scene.add(ring);
+  three.attackRings.push(ring);
+}
+
+function updateActiveMarker(){
+  if(!three || !three.activeRing) return;
+  if(state.bossTurnActive){
+    three.activeRing.visible = true;
+    three.activeRingTarget = three.bossGroup;
+    return;
+  }
+  const ch = actingChar();
+  if(!ch){ three.activeRing.visible = false; three.activeRingTarget = null; return; }
+  three.activeRing.visible = true;
+  three.activeRingTarget = three.charMeshes[ch.id];
+}
+
+function refreshHighlights(){
+  if(!three) return;
+  Object.values(three.tileMeshes).forEach(t=>{ t.material.color.setHex(t.userData.baseColor); t.userData.reachable=false; });
+  Object.values(three.charMeshes).forEach(g=>{ g.userData.attackable=false; g.userData.attackFullPath=null; });
+  clearAttackRings();
+  updateActiveMarker();
+
+  if(state.bossTurnActive) return;
+  const ch = actingChar();
+  if(!ch || state.combat || !state.diceRolled || state.moveUsedThisTurn) return;
+
+  const range = ch.hasTruck ? state.diceValue*TRUCK_MULT : state.diceValue;
+  const blocked = occupiedCells(ch.id);
+  const reach = bfsReachable(ch.gx, ch.gy, range, blocked);
+  reach.forEach(r=>{
+    const t = three.tileMeshes[key(r.x,r.y)];
+    if(t){ t.material.color.setHex(0xff9500); t.userData.reachable = true; t.userData.path = r.path; }
+  });
+
+  const myTeamId = currentTeam().id;
+  const attacks = collectAttackTargets(ch, myTeamId, range, reach);
+  attacks.forEach(a=>{
+    const g = three.charMeshes[a.member.id];
+    if(g){ g.userData.attackable = true; g.userData.attackFullPath = a.fullPath; }
+    addAttackRing(a.member.gx, a.member.gy);
+  });
+}
+
+function onCanvasClick(event){
+  if(event.button !== 0) return;
+  if(!three || state.bossTurnActive || state.combat || state.moveUsedThisTurn) return;
+  const rect = three.renderer.domElement.getBoundingClientRect();
+  three.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  three.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  three.raycaster.setFromCamera(three.mouse, three.camera);
+
+  const charTargets = Object.values(three.charMeshes).filter(g=>g.userData.attackable);
+  const charHits = three.raycaster.intersectObjects(charTargets, true);
+  if(charHits.length){
+    let obj = charHits[0].object;
+    while(obj && !obj.userData.type) obj = obj.parent;
+    if(obj && obj.userData.type==='character' && obj.userData.attackFullPath){
+      startCombatMove(obj.userData.id, obj.userData.attackFullPath);
+      return;
+    }
+  }
+
+  const tileTargets = Object.values(three.tileMeshes).filter(t=>t.userData.reachable);
+  const tileHits = three.raycaster.intersectObjects(tileTargets, true);
+  if(tileHits.length){
+    const tile = tileHits[0].object;
+    moveActingCharTo(tile.userData.gx, tile.userData.gy, tile.userData.path);
+  }
+}
+
+generateTeams();
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('service-worker.js').catch(() => {});
+  });
+}
+</script>
+</body>
+</html>
